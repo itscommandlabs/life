@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Conway's Game of Life Simulator & Video Converter</title>
+  <meta
+    name="description"
+    content="Explore Conway's Game of Life in an interactive
+    online simulator. Convert images and videos into cellular
+    automata animations and download them as MP4 files.
+    Free, GPU-accelerated, and processed locally."
+  >
+  <link rel="stylesheet" href="./src/style.css">
+</head>
+
+<body>
+  <script type="module" src="/src/main.ts"></script>
+  <div id="app">
+    <header>
+      <div id="logoTitle">
+        <h1>Conway's Game of Life</h1>
+      </div>
+      <nav id="switcherParent">
+        <div id="switcher" role="group" aria-label="View mode">
+          <input class="switcher-input" type="radio" name="view-mode" id="draw-mode" checked>
+          <label class="toggle-button" for="draw-mode">Edit</label>
+          <input class="switcher-input" type="radio" name="view-mode" id="video-mode">
+          <label class="toggle-button" for="video-mode">Video</label>
+        </div>
+      </nav>
+      <div id="contacts">
+        <a class="contact-icon" href="https://github.com/itscommandlabs/life">
+          <i class="fa fa-github fa-3x"></i>
+        </a>
+      </div>
+    </header>
+    <dialog id="uploadModal">
+      <div id="uploadModalContents">
+        <h2>Import Pattern</h2>
+        <h3>Paste pattern</h3>
+        <textarea id="importPaste"></textarea>
+        <input type="file" class="file-elem" id="importFileElem" name="pattern" accept=".rle, .cells">
+        <h3>Or Upload pattern</h3>
+        <button class="app-button" id="importFileSelect"><i class="fa fa-upload"></i> Select File (.rle, .cells)
+        </button>
+        <div id="importFileName"></div>
+        <div id="importFileError"></div>
+        <div>
+          <button class="app-button" id="closeBtn">Close</button>
+          <button class="app-button" id="importBtn">Import</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="exportModal">
+      <div id="exportModalContents">
+        <h2 id="exportTitle">Exporting video</h2>
+        <p id="exportFileName"></p>
+        <div id="exportProgressHeader">
+          <span id="exportStatus" role="status">
+            Preparing video...
+          </span>
+          <span id="exportPercent">0%</span>
+        </div>
+        <progress id="exportProgress" max="100"></progress>
+
+        <div id="exportTiming">
+          <span id="exportElapsed">Elapsed: 0s</span>
+          <span id="exportRemaining">Estimating...</span>
+        </div>
+
+        <p id="exportError" role="alert" hidden></p>
+        <p id="exportNote">
+          Keep this tab open during export, as it is needed for local processing
+        </p>
+
+        <a id="exportDownloadLink" class="app-button" hidden>
+          <i class="fa fa-download"></i>
+          Download again
+        </a>
+
+        <button class="app-button" id="cancelExport" type="button">
+          Cancel export
+        </button>
+      </div>
+    </dialog>
+    <div id="draw">
+      <div id="toolbar">
+        <div id="tools">
+          <button class="app-button toolbarBtn toolBtn active" id="pointerTool"
+            title="Pointer - Drag and click to toggle cells"><i class="fa fa-lg fa-mouse-pointer"></i></button>
+          <button class="app-button toolbarBtn toolBtn" id="penTool"
+            title="Pen - Left: draw cells Right: erase cells"><i class="fa fa-lg fa-pencil"></i></button>
+          <span id="colorPicker"></span>
+          <input type="color" value="#62fc03" id="colorInput" />
+        </div>
+        <div class="positions">
+          <div id="lastClickedElem" class="position-row">
+            <span class="toolbar-label">Last click:</span>
+            <span id="lastClickPosition" class="position-value">x: - y: -</span>
+          </div>
+          <div id="cursorPositionElem" class="position-row">
+            <span class="toolbar-label">Cursor pos:</span>
+            <span id="cursorPosition" class="position-value">x: - y: -</span>
+          </div>
+        </div>
+        <div class="patternElem">
+          <div class="toolbar-label">Select pattern:</div>
+          <input id="patternInput" type="text" placeholder="Search patterns..." />
+          <ul id="patternList" hidden></ul>
+        </div>
+        <div>
+          <div class="toolbar-label">
+            Image filter:
+          </div>
+          <div id="filterSlider">
+            <input class="toolbarBtn" id="filter" type="range" min="0" max="100" value="67">
+            <div id="filterValue">
+              67%
+            </div>
+          </div>
+        </div>
+        <div id="ioOptions">
+          <div class="imageElem">
+            <div class="toolbar-label">Image</div>
+            <input type="file" class="file-elem" id="imageFileElem" name="image" accept="image/png, image/jpeg">
+            <button class="app-button toolbarBtn" id="imageFileSelect" type="button"> <i class="fa fa-lg fa-image"></i>
+            </button>
+          </div>
+          <div class="importElem">
+            <div class="toolbar-label">Import</div>
+            <button class="app-button toolbarBtn" id="importModal" type="button"> <i class="fa fa-plus-square"></i>
+            </button>
+          </div>
+          <div class="exportElem">
+            <div class="toolbar-label">Export</div>
+            <button class="app-button toolbarBtn" id="exportButton" type="button"> <i class="fa fa-download"></i>
+            </button>
+          </div>
+          <div>
+            <div class="toolbar-label">Info</div>
+            <button class="app-button toolbarBtn" id="infoButton"><i class="fa fa-lg fa-question"></i></button>
+          </div>
+
+        </div>
+      </div>
+      <div id="canvasParent">
+        <canvas id="gridCanvas"></canvas>
+        <canvas id="golCanvas"></canvas>
+      </div>
+      <div id="controls">
+        <div id="statsParent">
+          <div class="stat-row">
+            <span class="toolbar-label">Generation:</span>
+            <span id="genCounter" class="stat-value">0</span>
+          </div>
+          <div class="stat-row">
+            <span class="toolbar-label">Population:</span>
+            <span id="popCounter" class="stat-value">0</span>
+          </div>
+        </div>
+        <button class="app-button controlBtn" id="clear" title="Clear the grid"><i class="fa fa-refresh"></i>
+          Clear</button>
+        <button class="app-button controlBtn" id="playPause" title="Play the simulation"> <i class="fa fa-play"></i>
+          Play</button>
+        <button class="app-button controlBtn" id="step" title="Step forward one generation"> <i
+            class="fa fa-arrow-circle-right"></i> Step</button>
+        <div id="speedParent">
+          <div class="toolbar-label">
+            Speed:
+          </div>
+          <div id="speedSlider">
+            <input id="speed" type="range" min="1" max="100" value="15">
+            <div id="speedValue">
+              15%
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="video">
+      <div id="toolbar">
+        <div id="tools">
+          <span id="videoColorPicker"></span>
+          <input type="color" value="#ffffff" id="videoColorInput" />
+        </div>
+        <div>
+          <div class="toolbar-label">
+            Filter strength:
+          </div>
+          <div id="filterStrengthSlider">
+            <input class="slider" id="filterStrength" type="range" min="0" max="100" value="67">
+            <div id="filterStrengthValue">
+              67%
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="toolbar-label">
+            Invert cells:
+          </div>
+          <div id="darkCellsAliveCheck">
+            <input class="toolbarBtn" id="darkCellsAlive" type="checkbox" checked>
+          </div>
+        </div>
+        <div>
+          <div class="toolbar-label">
+            Keep life:
+          </div>
+          <input class="toolbarBtn" id="accLife" type="checkbox" checked>
+        </div>
+        <div>
+          <div class="toolbar-label">
+            Generations / frame:
+          </div>
+          <div>
+            <input class="slider" id="numGen" type="range" min="0" max="10" value="5">
+            <div id="numGenValue">
+              5
+            </div>
+          </div>
+        </div>
+        <div id="ioOptions">
+          <div class="videoElem">
+            <div class="toolbar-label">Video</div>
+            <input type="file" class="file-elem" id="videoFileElem" name="videoFile" accept="video/*">
+            <button class="app-button toolbarBtn" id="videoFileSelect" type="button"> <i class="fa fa-lg fa-plus-square"></i>
+            </button>
+          </div>
+          <div class="downloadElem">
+            <div class="toolbar-label">Download</div>
+            <button class="app-button toolbarBtn" id="downloadButton" type="button" title="Export Game of Life Video" disabled> 
+              <i class="fa fa-download"></i>
+            </button>
+          </div>
+          <div>
+            <div class="toolbar-label">Info</div>
+            <button class="app-button toolbarBtn" id="infoButtonVid"><i class="fa fa-lg fa-question"></i></button>
+          </div>
+        </div>
+      </div>
+      <div id="videoCanvasParent">
+          <div id="videoPlaceholderElem">
+            <div>
+              <div class="toolbar-label" id="videoPlaceholderText">Add Video to Start</div>
+              <button class="app-button toolbarBtn" id="pvideoFileSelect" type="button"> <i class="fa fa-2x fa-plus-square"></i>
+            </div>
+            </button>
+          </div>
+        <canvas id="videoCanvas"></canvas>
+      </div>
+      <div id="videoControls">
+        <div class="align-center">
+          <button class="app-button controlBtn" id="playPauseVideo" title="Play Life Video"> <i class="fa fa-play"></i></button>
+          <button class="app-button controlBtn" id="clearVideo" title="Clear video"><i class="fa fa-refresh"></i></button>
+          <div id="volumeControl" class="align-center">
+            <span class="toolbar-label"><i id="volumeLabel" class="fa fa-2x fa-volume-up"></i></span>
+            <input class="slider" id="videoSound" type="range" min="0" value="50" max="100">
+          </div>
+        </div>
+        <div class="videoTimeline" class="align-center">
+          <input class="slider" id="videoTimeline" type="range" min="0" value="0" step="any" disabled>
+          <div id="videoTimestamp">- / -</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  </div>
+
+  <div id="info">
+    <h1>
+      Controls
+    </h1>
+    <h2>
+      Tools
+    </h2>
+    <h3>
+      <i class="fa fa-mouse-pointer"></i> Pointer Tool
+    </h3>
+    <ul>
+      <li>
+        Left Click: Toggle cell
+      </li>
+      <li>
+        Left Click Hold: Drag canvas
+      </li>
+      <li>
+        Right Click Hold: Draw lines
+      </li>
+    </ul>
+    <h3>
+      <i class="fa fa-pencil"></i> Pen Tool
+    </h3>
+    <ul>
+      <li>
+        Left Click Hold: Draw lines
+      </li>
+      <li>
+        Right Click Hold: Erase lines
+      </li>
+      <li>
+        Left Click Cell + Release + SHIFT + Left Click Another Cell: Draw line between two points
+      </li>
+    </ul>
+    <h3>
+      <i class="fa fa-circle-o"></i> Color Wheel Tool
+    </h3>
+    <ul>
+      <li>
+        Select color of displayed cells
+      </li>
+    </ul>
+    <h2>
+      Options
+    </h2>
+    <h3>Select Patterns</h3>
+    <p>
+      Select from a library of patterns (a defined game of life board) designed by others. Most of which are from the
+      <a class="explainLink" href="https://conwaylife.com/wiki">LifeWiki</a> or <a class="explainLink"
+        href="https://golly.sourceforge.io/">Golly</a>.
+    </p>
+    <h3>Image Filter</h3>
+    <p>
+      Select the threshold for the grayscale image filter. The scale goes from less filtered (more cells alive) to
+      more
+      filtered (less cells alive).
+    </p>
+    <h3>Speed</h3>
+    <p>
+      Select the speed of the simulation when in play mode.
+    </p>
+    <h1>
+      What is Conway's Game of Life?
+    </h1>
+    <p>
+      You control an infinite grid of cells. Each cell has two states: alive or dead. <br> During each step or
+      "generation" the grid will change
+      states based on the number of alive neighbors.
+    </p>
+    <h2>
+      Cell Definitions
+    </h2>
+    <div id="cellStatesParent">
+      <div id="cellStates">
+        <img src="/gol_live.png" width="200">
+        <p>Alive cell</p>
+      </div>
+      <div id="cellStates">
+        <img src="/gol_dead.png" width="200">
+        <p>Dead cell</p>
+      </div>
+      <div id="cellStates">
+        <img src="/gol_neighbors.png" width="200">
+        <p>Neighbors of an alive cell</p>
+      </div>
+    </div>
+    <h2>
+      Rules
+    </h2>
+    <h3>
+      Alive cell
+    </h3>
+    <ul>
+      <li>Stays alive next generation when it has 2 or 3 neighbors</li>
+      <li>Becomes dead next generation otherwise</li>
+    </ul>
+    <h3>
+      Dead cell
+    </h3>
+    <ul>
+      <li>Becomes alive next generation when it has exactly 3 neighbors</li>
+      <li>Stays dead next generation otherwise</li>
+    </ul>
+    <h3>
+      Rule Customization
+    </h3>
+    <p>
+      These rules are customizable and customizing them lead to a whole universe of cellular automatons. In
+      <code>.rle</code> files the notation for the ruleset is in the header.
+      For example, Conway's Game of Life is <code>rule = B3/S23</code> in this notation. Rule customization for this
+      website is coming Soon™.
+
+    </p>
+  </div>
+  <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "58be92d238554e158abc6a2636a6a622"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+
+</html>
